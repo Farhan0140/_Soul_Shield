@@ -10,6 +10,7 @@ A full-stack habit & task tracker for building consistent daily worship and self
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat&logo=react&logoColor=black)](soul-shield-client)
 [![Expo](https://img.shields.io/badge/Expo-SDK%2054-000020?style=flat&logo=expo&logoColor=white)](soul-shield-mobile-app)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon-4169E1?style=flat&logo=postgresql&logoColor=white)](#-database)
+[![CI](https://github.com/Farhan0140/_Soul_Shield/actions/workflows/ci.yml/badge.svg)](https://github.com/Farhan0140/_Soul_Shield/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Proprietary-lightgrey?style=flat)](LICENSE)
 
 </div>
@@ -58,14 +59,14 @@ Soul Shield helps you build and keep daily routines — dhikr, prayers, reading,
 ### Tasks
 
 - 🔁 **Flexible recurrence** — daily, weekly, or custom day-of-week schedules
-- ✅ **Three task types** — simple **checkbox** tasks, tally-style **counter** tasks (e.g. "recite 100x"), and duration-based **timer** tasks (e.g. "study 30 minutes")
+- ✅ **Three task types** — simple **check-off** tasks (double-tap the card: the first tap tints it and gives it a slow, subtle pulse for 1 s, a second tap inside that second completes it — or un-completes a completed one; normal sub-tasks work the same way), tally-style **counter** tasks (e.g. "recite 100x"), and duration-based **timer** tasks (e.g. "study 30 minutes")
 - ⏱️ **Timer tasks** — start / pause / resume a countdown that completes the task at zero, with a running notification and a completion notification even while the app is in the background or closed. A **Complete** button finishes it early (you did the work but forgot to start the timer); both paths share the same completion, reward and sync logic, so a task can't be completed twice
 - 🧩 **Sub-tasks** — break any task into an unlimited list of Normal, Counter or Timer sub-tasks (each with an optional description), added from the task form. Once a task has sub-tasks:
   - it can't be checked off directly — its status (`pending` → `partially_completed` → `completed`) comes from how many sub-tasks are done that day;
   - its reward fires once, when every sub-task is complete;
   - sub-tasks share the parent's recurrence and have no reminder of their own.
 - 📂 **Paginated & collapsible sub-tasks** — incomplete sub-tasks 2 per page; completed ones collapse into a "Completed Sub-Tasks" section
-- 🎁 **Custom reward messages** shown the moment a task is completed
+- 🎁 **Custom reward messages** shown the moment a task is completed — decided from the on-device database right at the tap, so they appear every time, online, offline or in guest mode
 - 🗂️ **Categories** with custom colors (HSV color picker + hex input)
 - ↕️ **Reorder** tasks, sub-tasks and categories
 - 🗄️ **Archive & restore** — hide tasks without losing their history
@@ -91,6 +92,7 @@ Soul Shield helps you build and keep daily routines — dhikr, prayers, reading,
 - 🟦 **Android home-screen widgets**
   - **Soul Shield — Today**: today's progress bar, completed / remaining counts, and the next tasks
   - **Soul Shield — Bluetooth Counter**: the counter the ESP32 button is driving, with its progress
+- ⚡ **Instant feedback** — taps (complete, +1) show on the spot, before anything is saved to the server; heavier screens open on the tap with a skeleton placeholder and fill in right after. **Pull to refresh** on Home runs a full sync
 - ⌨️ **Keyboard-aware screens** — when the keyboard opens, the field you're typing in scrolls up and stays above it, on every screen and pop-up sheet (sign-in, task and category forms, search, feedback, counter and duration inputs). Works the same on Android (edge-to-edge) and iOS
 - ⭐ **Rate & feedback** — see [Ratings & feedback](#ratings--feedback)
 - 🛍️ **Shop** — placeholder page ("Coming soon")
@@ -151,6 +153,8 @@ Soul Shield helps you build and keep daily routines — dhikr, prayers, reading,
 
 Recent changes, newest first:
 
+- **Double-tap to complete (mobile)** — normal tasks and normal sub-tasks are completed with a double tap on the card or row instead of the small checkbox. The first tap tints it and gives it one slow, subtle pulse; a second tap within 1 second completes it (or un-completes a completed one), otherwise it settles back. Screen readers complete it with a single activation. The task's details now open from the chevron (›)
+- **Reward messages fixed (mobile)** — the reward pop-up used to appear only after the server confirmed the save, so it was missing offline, in guest mode, and online whenever the card moved to "Completed Tasks" first or another task was tapped. It is now decided from the on-device database at the tap and shows exactly once per completion, for normal, counter, timer and sub-tasked tasks
 - **Faster taps and navigation (mobile)** — checkbox and +1 taps show instantly; the follow-up refresh of charts, streak and history runs right after, once per burst of taps. Widgets re-render once per burst instead of twice per tap. Heavy screens (category, insights, task create/edit, reorder) appear on the tap with a skeleton and fill in after the open animation. Local reads no longer expire every 30 s, and reconnecting no longer re-reads screens that aren't open. A new on-device migration (v4) adds date indexes to the completion tables
 - **Keyboard handling (mobile)** — inputs are never hidden by the keyboard. Android apps on Expo SDK 54 are edge-to-edge, so Android no longer resizes the screen for the keyboard; the app now uses [`react-native-keyboard-controller`](https://github.com/kirillzyusko/react-native-keyboard-controller) (set up by `<KeyboardProvider>` in `app/_layout.tsx`) to scroll the focused field above the keyboard on every screen and pop-up sheet
 - **Standalone Focus Timer removed** (Profile → Tools → Timer). Timer **tasks** are unchanged. On first launch after updating, the app clears anything the old timer left behind (a pinned "Timer running" notification, a pending "Time is up" alert, its saved state and its notification channel)
@@ -195,8 +199,11 @@ flowchart LR
 | Language | Go 1.25 | JavaScript (React 19) | TypeScript (React Native 0.81, React Compiler) |
 | Framework | `net/http` + `ServeMux` | Vite 8 + React Router | Expo SDK 54 + Expo Router 6 |
 | Data | PostgreSQL (Neon) via `sqlx` + `pgx` | — | On-device SQLite (`expo-sqlite` + Drizzle ORM), local-first; TanStack Query for UI cache / mutation queue |
-| Auth | `golang-jwt` | JWT stored client-side | `expo-secure-store` |
+| Auth | `golang-jwt` + `bcrypt` (`golang.org/x/crypto`) | JWT stored client-side | `expo-secure-store` |
 | Styling | — | Tailwind CSS 4 | `StyleSheet` + themed components |
+| Icons & fonts | — | `lucide-react`, Fontsource (Instrument Sans, Newsreader) | SF Symbols (`expo-symbols`, iOS) / Material Icons (`@expo/vector-icons`); Patrick Hand + Caveat (`@expo-google-fonts`), bundled Arabic fonts |
+| Graphics | — | — | `react-native-svg` (charts, hand-drawn styles); `react-native-view-shot` + `expo-sharing` (Share Progress) |
+| Networking | `net/http`, in-memory rate limiter | `fetch` | `fetch` + `@react-native-community/netinfo` (online/offline) |
 | Motion | — | Framer Motion | React Native Reanimated 4 |
 | Keyboard | — | — | `react-native-keyboard-controller` |
 | Migrations | `sql-migrate` (run on startup) | — | — |
@@ -205,12 +212,21 @@ flowchart LR
 | Background work | — | — | `expo-background-task` + `expo-task-manager` |
 | Bluetooth | — | — | `react-native-ble-plx` (ESP32 counter button) |
 | Widgets | — | — | `react-native-android-widget` |
-| Hardware | ESP32-C3 / ESP32 (Arduino BLE) | — | — |
+| Hardware | ESP32-C3 / ESP32 (Arduino BLE, built with PlatformIO) | — | — |
+| Config | `.env` via `godotenv` | `VITE_API_URL` | `EXPO_PUBLIC_API_URL` (`.env.development` / `.env.production`, `eas.json`) |
+| Testing | `go test` (+ Postgres integration tests) | — | `node --test` (Node 22 type stripping) |
+| Linting | `go vet` | ESLint | ESLint (`eslint-config-expo`) + `tsc --noEmit` |
+| CI | GitHub Actions — `.github/workflows/ci.yml` (API, mobile and web jobs on every push and pull request) | ← | ← |
+| Hosting / builds | Render (API) + Neon (Postgres) | Vercel | EAS Build (APK for preview, store builds for production) |
 
 ## 📂 Monorepo Structure
 
 ```
 Soul_Shield/
+├── .github/workflows/ci.yml       # GitHub Actions: API, mobile and web checks
+├── docs/release-v2.0.0/           # release notes + screenshots for the v2.0.0 release
+├── PROJECT_CONTEXT.md             # detailed architecture notes for contributors
+│
 ├── soul-shield/                   # Go REST API
 │   ├── cmd/                       # entrypoint / server bootstrap
 │   ├── config/                    # env-driven configuration
@@ -234,6 +250,7 @@ Soul_Shield/
 │
 ├── soul-shield-mobile-app/        # Expo React Native app
 │   ├── index.ts                   # entry: registers background tasks, then the router
+│   ├── app.json, eas.json         # Expo config (plugins, widgets) + EAS build profiles
 │   ├── app/                       # file-based routes (expo-router)
 │   │   ├── (tabs)/                # home, history, create, categories, profile, admin
 │   │   ├── (auth)/                # login, register, reset password
@@ -244,7 +261,9 @@ Soul_Shield/
 │   ├── api/                       # REST client (incl. feedback)
 │   ├── components/                # task, counter, profile (feedback sheet), ui (TextField,
 │   │                              # KeyboardAvoidingScrollView, …)
-│   ├── hooks/queries/             # TanStack Query hooks per resource
+│   ├── context/                   # auth, locale, theme, Arabic font, sync-issue providers
+│   ├── hooks/                     # screen hooks (double-tap complete, screen-ready, timers, …)
+│   │   └── queries/               # TanStack Query hooks per resource
 │   ├── tests/                     # node --test unit tests
 │   └── lib/
 │       ├── db/                    # Drizzle schema + repos (on-device SQLite store)
@@ -481,6 +500,8 @@ npm install
 npm run dev
 ```
 
+Set `VITE_API_URL` in `soul-shield-client/.env` to the API's address (e.g. `http://localhost:3000`).
+
 ### 3. Mobile app
 
 ```bash
@@ -489,6 +510,8 @@ npm install
 npx expo run:android        # builds and installs a development build
 npx expo start              # later runs: start the bundler for that build
 ```
+
+The API address comes from `EXPO_PUBLIC_API_URL` (`.env.development` for local runs, `.env.production` and the `eas.json` build profiles for builds).
 
 The app needs a **development build**: it uses native modules that **Expo Go doesn't include** (Bluetooth, the Android widgets, the keyboard controller, background tasks). Whenever a native dependency is added (most recently `react-native-keyboard-controller`), rebuild with `npx expo run:android` or `eas build`. A JS-only change only needs the bundler.
 
@@ -512,10 +535,15 @@ cd soul-shield-mobile-app && npm run lint
 
 `shared-test-fixtures/` holds cases that BOTH the Go and the TypeScript code are tested against (e.g. parent-task status), so the two can't drift apart. Mobile tests cover, among others, the widget renderer (compiled with the React Compiler, like the app), fixed-task grouping, guest merge planning, local-owner switching, cross-device push payloads and input validation.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on every push:
-- **API**: build, vet and tests, including the database integration tests in `soul-shield/repo/integration_test.go` against a throwaway Postgres 16 service;
-- **Mobile**: type-check, lint and tests;
-- **Web**: lint and build.
+GitHub Actions (`.github/workflows/ci.yml`) runs three jobs in parallel on every push and pull request. A newer push to the same branch cancels the run still in progress.
+
+| Job | Runs |
+|---|---|
+| **Backend (Go)** | `go build`, `go vet`, `go test -p 1 ./...` (Go version from `go.mod`), including the database integration tests in `soul-shield/repo/integration_test.go` against a throwaway Postgres 16 service |
+| **Mobile (Expo)** | Node 22: `npm ci`, type-check, ESLint, unit tests |
+| **Web (Vite)** | Node 22: `npm ci`, lint, production build |
+
+The status badge at the top of this README shows the latest run on `main`.
 
 Point `TEST_DATABASE_URL` only at a disposable database: those tests truncate every table.
 
@@ -523,9 +551,9 @@ Point `TEST_DATABASE_URL` only at a disposable database: those tests truncate ev
 
 Order matters when a release touches the API:
 
-1. **Backend first** — deploy `soul-shield`; new migrations (e.g. `000005_feedback`) apply on startup.
-2. **Web** — deploy `soul-shield-client` (Vercel).
-3. **Mobile** — build a new binary with `eas build` (required whenever native dependencies changed, as they did for the keyboard fix).
+1. **Backend first** — deploy `soul-shield` (Render; point its health check at `/healthz`). New migrations (e.g. `000005_feedback`) apply on startup.
+2. **Web** — deploy `soul-shield-client` (Vercel, with `VITE_API_URL` set).
+3. **Mobile** — build a new binary with `eas build` (`--profile preview` for an installable APK, `--profile production` for the stores). A new build is required whenever native dependencies change, as they did for the keyboard fix.
 
 ## ⚠️ Known limitations
 
