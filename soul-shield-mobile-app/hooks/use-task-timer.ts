@@ -147,10 +147,8 @@ export function useTaskTimer({
       callbacksRef.current.completeSubTask.mutate(
         { taskId, subTaskId, date },
         {
-          onSuccess: (data) => {
-            if (data.parent_status === 'completed' && data.parent_reward_text) {
-              callbacksRef.current.onRewardEarned?.(data.parent_reward_text);
-            }
+          onReward: (text) => callbacksRef.current.onRewardEarned?.(text),
+          onSuccess: () => {
             clearTaskTimerState(key).catch(() => {});
           },
         }
@@ -159,10 +157,8 @@ export function useTaskTimer({
       callbacksRef.current.completeTask.mutate(
         { taskId, date },
         {
-          onSuccess: (data) => {
-            if (data.status === 'completed' && data.reward_text) {
-              callbacksRef.current.onRewardEarned?.(data.reward_text);
-            }
+          onReward: (text) => callbacksRef.current.onRewardEarned?.(text),
+          onSuccess: () => {
             clearTaskTimerState(key).catch(() => {});
           },
         }

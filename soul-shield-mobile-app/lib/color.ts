@@ -78,3 +78,14 @@ export function hexToRgba(hex: string, alpha: number): string {
   const { r, g, b } = hexToRgb(hex);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
+
+/** `base` with `amount` (0..1) of `over` blended in, as an opaque hex color -
+ * a tinted version of a surface that still covers what's behind it (unlike
+ * an rgba overlay). Falls back to `base` if either color isn't plain hex. */
+export function mixHex(base: string, over: string, amount: number): string {
+  if (!isValidHex(base) || !isValidHex(over)) return base;
+  const a = hexToRgb(base);
+  const b = hexToRgb(over);
+  const mix = (x: number, y: number) => x + (y - x) * amount;
+  return rgbToHex(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b));
+}

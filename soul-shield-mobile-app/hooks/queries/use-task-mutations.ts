@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 
 import type { AddToMyTasksResponse, Category, ManageableSubTask, ManageableTask, Task, TaskInput, TaskUpdateInput } from '@/api/types';
@@ -8,7 +8,14 @@ import {
   toggleTaskCompletionLocal,
 } from '@/lib/db/completions-repo';
 import { getSubTaskByUuid, replaceSubTasksForParentLocal } from '@/lib/db/sub-tasks-repo';
-import { createTaskLocal, deriveTasksForDate, reorderTasksLocal, softDeleteTaskLocal, updateTaskLocal } from '@/lib/db/tasks-repo';
+import {
+  createTaskLocal,
+  deriveTasksForDate,
+  getTaskByUuid,
+  reorderTasksLocal,
+  softDeleteTaskLocal,
+  updateTaskLocal,
+} from '@/lib/db/tasks-repo';
 import { getLocalDb } from '@/lib/db/client';
 import { addFixedTaskToMyTasksLocal } from '@/lib/db/add-fixed-task-local';
 import { useAuth } from '@/context/auth-context';
@@ -41,6 +48,43 @@ import { refreshAllWidgets } from '@/lib/widget/task-widget';
 
 function findDerivedTask(date: string, taskId: string): Task | undefined {
   return deriveTasksForDate(date).find((t) => t.task_id === taskId);
+}
+
+/** The task's reward text, straight from local SQLite (blank = none). */
+export function localRewardText(taskId: string): string | undefined {
+  const text = getTaskByUuid(taskId)?.rewardText;
+  return text && text.trim() ? text : undefined;
+}
+
+/** A task's current status as the screen shows it (the shared day list,
+ * already optimistically patched), read from local SQLite only when that
+ * list isn't cached. */
+function currentTaskStatus(queryClient: QueryClient, date: string, taskId: string): Task['status'] | undefined {
+  const cached = queryClient.getQueryData<Task[]>(queryKeys.tasks(date))?.find((t) => t.task_id === taskId);
+  return cached ? cached.status : findDerivedTask(date, taskId)?.status;
+}
+
+/** Shows a task's reward the moment a tap completes it.
+ *
+ * Why here and not in the push's onSuccess (where it used to be): that only
+ * ran once the SERVER confirmed the push, so the reward never appeared
+ * offline or in guest mode (pushes are paused/skipped), and online it was
+ * lost whenever the tapped card unmounted before the push returned -
+ * completing a task moves its card into the "Completed Tasks" section - or
+ * another tap started a newer mutation (react-query only runs per-call
+ * callbacks for the latest one). A normal task's reward was never passed
+ * along at all. The local SQLite write is the source of truth and has
+ * already happened when this runs, so the reward is decided from it,
+ * synchronously, exactly once per transition into 'completed'. */
+export function fireRewardIfCompleted(
+  taskId: string,
+  wasCompleted: boolean,
+  isCompleted: boolean,
+  onReward: ((text: string) => void) | undefined
+): void {
+  if (!onReward || wasCompleted || !isCompleted) return;
+  const text = localRewardText(taskId);
+  if (text) onReward(text);
 }
 
 /** Defaults to today since that's what's on screen when the "+" create flow
@@ -161,7 +205,10 @@ export function useCompleteTask() {
     (
       { taskId, date }: { taskId: string; date: string },
       options?: {
-        onSuccess?: (data: { status: Task['status']; reward_text?: string }) => void;
+        /** Runs right away (not after the push) when this toggle completes
+         * the task and it has reward text - see fireRewardIfCompleted. */
+        onReward?: (text: string) => void;
+        onSuccess?: (data: { status: Task['status'] }) => void;
         onError?: (error: unknown) => void;
       }
     ) => {
@@ -169,6 +216,8 @@ export function useCompleteTask() {
       // Optimistic first paint — status flips in the cached lists before any
       // refetch (the SQLite write above already happened synchronously).
       patchTaskStatusInCaches(queryClient, date, taskId, status);
+      // A toggle that lands on 'completed' always started from not-completed.
+      fireRewardIfCompleted(taskId, false, status === 'completed', options?.onReward);
       scheduleTaskListRefresh(queryClient);
       void refreshAllWidgets();
       mutationMutate(
@@ -335,9 +384,16 @@ export function useCompleteSubTask() {
   const mutate = useCallback(
     (
       { taskId, subTaskId, date }: { taskId: string; subTaskId: string; date?: string },
-      options?: { onSuccess?: (data: { parent_status: Task['status']; parent_reward_text?: string }) => void }
+      options?: {
+        /** Runs right away when this toggle completes the PARENT (its last
+         * open sub-task) and the parent has reward text. */
+        onReward?: (text: string) => void;
+        onSuccess?: (data: { parent_status: Task['status'] }) => void;
+      }
     ) => {
       const effectiveDate = date ?? todayISODate();
+      const parentWasCompleted =
+        options?.onReward != null && currentTaskStatus(queryClient, effectiveDate, taskId) === 'completed';
       const { status, completionUuid } = toggleSubTaskCompletionLocal(subTaskId, taskId, effectiveDate);
       // Optimistic first paint: sub flips + parent status recomputed in-cache
       // (see lib/task-cache.ts's patchSubTaskInCaches).
@@ -347,6 +403,14 @@ export function useCompleteSubTask() {
         subTaskId,
         status,
       });
+      if (options?.onReward) {
+        fireRewardIfCompleted(
+          taskId,
+          parentWasCompleted,
+          currentTaskStatus(queryClient, effectiveDate, taskId) === 'completed',
+          options.onReward
+        );
+      }
       scheduleTaskListRefresh(queryClient);
       void refreshAllWidgets();
       mutationMutate(
@@ -354,7 +418,7 @@ export function useCompleteSubTask() {
         {
           onSuccess: () => {
             const task = findDerivedTask(effectiveDate, taskId);
-            options?.onSuccess?.({ parent_status: task?.status ?? 'pending', parent_reward_text: task?.reward_text ?? undefined });
+            options?.onSuccess?.({ parent_status: task?.status ?? 'pending' });
           },
         }
       );
@@ -387,7 +451,11 @@ export function useIncrementSubTask() {
   const mutate = useCallback(
     (
       { taskId, subTaskId, amount, date }: { taskId: string; subTaskId: string; amount: number; date?: string },
-      options?: { onSuccess?: (data: { parent_status: Task['status']; parent_reward_text?: string }) => void }
+      options?: {
+        /** Runs right away when this increment completes the PARENT and the
+         * parent has reward text. */
+        onReward?: (text: string) => void;
+      }
     ) => {
       const effectiveDate = date ?? todayISODate();
       // incrementSubTaskCompletionLocal silently returns a zeroed
@@ -399,6 +467,8 @@ export function useIncrementSubTask() {
       if (!getLocalDb()) {
         throw new Error('Offline database is not ready on this device yet - please update the app to sync changes.');
       }
+      const parentWasCompleted =
+        options?.onReward != null && currentTaskStatus(queryClient, effectiveDate, taskId) === 'completed';
       const subTask = getSubTaskByUuid(subTaskId);
       const subTargetCount = subTask?.targetCount ?? 0;
       const { completionUuid } = incrementSubTaskCompletionLocal(
@@ -417,17 +487,17 @@ export function useIncrementSubTask() {
         amount,
         targetCount: subTargetCount,
       });
+      if (options?.onReward) {
+        fireRewardIfCompleted(
+          taskId,
+          parentWasCompleted,
+          currentTaskStatus(queryClient, effectiveDate, taskId) === 'completed',
+          options.onReward
+        );
+      }
       scheduleTaskListRefresh(queryClient);
       void refreshAllWidgets();
-      mutationMutate(
-        { completionUuid, amount },
-        {
-          onSuccess: () => {
-            const task = findDerivedTask(effectiveDate, taskId);
-            options?.onSuccess?.({ parent_status: task?.status ?? 'pending', parent_reward_text: task?.reward_text ?? undefined });
-          },
-        }
-      );
+      mutationMutate({ completionUuid, amount });
     },
     [mutationMutate, queryClient]
   );

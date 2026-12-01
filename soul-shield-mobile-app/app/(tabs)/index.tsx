@@ -29,7 +29,6 @@ import { useThemeColor } from '@/hooks/use-theme-color';
 import { runFullBackgroundSync } from '@/lib/background-sync/sync';
 import { addDays, todayISODate } from '@/lib/date';
 import { getErrorMessage } from '@/lib/errors';
-import { hapticLight } from '@/lib/feedback';
 import { consumeJumpToDate } from '@/lib/jump-to-date';
 import { refreshAllWidgets } from '@/lib/widget/task-widget';
 
@@ -157,16 +156,12 @@ export default function HomeScreen() {
   }, [categories, myTasks, categoryFallback]);
 
 
+  // The card itself gives the tap's haptic (see TaskCard's double tap).
   const handleToggleComplete = (task: Task) => {
-    hapticLight();
     completeTaskMutate(
       { taskId: task.task_id, date },
       {
-        onSuccess: (data) => {
-          if (data.status === 'completed' && data.reward_text) {
-            setReward({ text: data.reward_text, taskTitle: task.title });
-          }
-        },
+        onReward: (text) => setReward({ text, taskTitle: task.title }),
         onError: (err) => Alert.alert('Could not complete task', getErrorMessage(err)),
       }
     );

@@ -153,6 +153,7 @@ Soul Shield helps you build and keep daily routines — dhikr, prayers, reading,
 
 Recent changes, newest first:
 
+- **Smaller Android APK, Android 7.0+ pinned** — builds now include native code only for real phones (`armeabi-v7a`, `arm64-v8a`; the emulator-only x86 builds are dropped) and compress it inside the APK. The minimum is pinned to Android 7.0 (API 24) through `expo-build-properties` in `app.json`, so a dependency that needs a newer Android fails the build instead of silently dropping older phones. The unused `expo-image` package was removed
 - **Double-tap to complete (mobile)** — normal tasks and normal sub-tasks are completed with a double tap on the card or row instead of the small checkbox. The first tap tints it and gives it one slow, subtle pulse; a second tap within 1 second completes it (or un-completes a completed one), otherwise it settles back. Screen readers complete it with a single activation. The task's details now open from the chevron (›)
 - **Reward messages fixed (mobile)** — the reward pop-up used to appear only after the server confirmed the save, so it was missing offline, in guest mode, and online whenever the card moved to "Completed Tasks" first or another task was tapped. It is now decided from the on-device database at the tap and shows exactly once per completion, for normal, counter, timer and sub-tasked tasks
 - **Faster taps and navigation (mobile)** — checkbox and +1 taps show instantly; the follow-up refresh of charts, streak and history runs right after, once per burst of taps. Widgets re-render once per burst instead of twice per tap. Heavy screens (category, insights, task create/edit, reorder) appear on the tap with a skeleton and fill in after the open animation. Local reads no longer expire every 30 s, and reconnecting no longer re-reads screens that aren't open. A new on-device migration (v4) adds date indexes to the completion tables
@@ -217,7 +218,7 @@ flowchart LR
 | Testing | `go test` (+ Postgres integration tests) | — | `node --test` (Node 22 type stripping) |
 | Linting | `go vet` | ESLint | ESLint (`eslint-config-expo`) + `tsc --noEmit` |
 | CI | GitHub Actions — `.github/workflows/ci.yml` (API, mobile and web jobs on every push and pull request) | ← | ← |
-| Hosting / builds | Render (API) + Neon (Postgres) | Vercel | EAS Build (APK for preview, store builds for production) |
+| Hosting / builds | Render (API) + Neon (Postgres) | Vercel | EAS Build (APK for preview, store builds for production); Android 7.0+ (API 24), ARM phones only |
 
 ## 📂 Monorepo Structure
 

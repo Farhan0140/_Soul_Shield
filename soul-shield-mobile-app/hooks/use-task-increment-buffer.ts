@@ -1,11 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useIsRestoring, useQueryClient } from '@tanstack/react-query';
 import { persistQueryClientSave } from '@tanstack/react-query-persist-client';
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { AppState } from 'react-native';
 
 import type { TaskStatus } from '@/api/types';
-import { useIncrementTask } from '@/hooks/queries/use-task-mutations';
+import { fireRewardIfCompleted, useIncrementTask } from '@/hooks/queries/use-task-mutations';
 import { getLocalDb } from '@/lib/db/client';
 import { getTaskCompletionForDate, incrementTaskCompletionLocal } from '@/lib/db/completions-repo';
 import { persistOptions } from '@/lib/persister';
@@ -95,6 +95,9 @@ export function useTaskIncrementBuffer({
   const queryClient = useQueryClient();
   const incrementMutation = useIncrementTask();
   const isRestoring = useIsRestoring();
+  // Latest callback without making addAmount change on every render.
+  const onRewardEarnedRef = useRef(onRewardEarned);
+  onRewardEarnedRef.current = onRewardEarned;
 
   // Cache-first display: progress lives entirely in the shared
   // queryKeys.tasks(date) cache (patched synchronously below, straight from
@@ -160,14 +163,13 @@ export function useTaskIncrementBuffer({
           // updated progress_count, only status — progress_count itself was already
           // applied locally the moment each tap happened (see addAmount), so only
           // status/reward_text need the server's authoritative confirmation here.
+          // The reward itself was already shown by the tap that reached the
+          // target (see addAmount) - not here, 4+ s later and only online.
           patchTaskInCaches(queryClient, date, taskId, (t) => ({
             ...t,
             status: data.status,
             reward_text: data.status === 'completed' ? data.reward_text : t.reward_text,
           }));
-          if (data.status === 'completed' && data.reward_text) {
-            onRewardEarned?.(data.reward_text);
-          }
         },
         onSettled: () => {
           settled = true;
@@ -197,7 +199,7 @@ export function useTaskIncrementBuffer({
         shared.excluded += amount;
         persistPending();
       });
-  }, [shared, taskId, date, incrementMutation, queryClient, scheduleFlush, onRewardEarned, persistPending]);
+  }, [shared, taskId, date, incrementMutation, queryClient, scheduleFlush, persistPending]);
 
   // Reassigned on every render of every mounted instance for this key — the
   // shared timer (scheduleFlush) and AppState listener always call whichever
@@ -224,12 +226,16 @@ export function useTaskIncrementBuffer({
       // read that happens next, from any screen, regardless of whether
       // flush() has actually pushed it to the server yet (see the module
       // comment on `pending` above for why that distinction matters).
+      const wasCompleted = getTaskCompletionForDate(taskId, date)?.status === 'completed';
       const local = incrementTaskCompletionLocal(taskId, date, amount, targetCount);
       patchTaskInCaches(queryClient, date, taskId, (t) => ({
         ...t,
         progress_count: local.progressCount,
         status: local.status,
       }));
+      // The tap that reaches the target shows the reward right away, online
+      // or offline (see fireRewardIfCompleted).
+      fireRewardIfCompleted(taskId, wasCompleted, local.status === 'completed', onRewardEarnedRef.current);
       shared.pending += amount;
       // Widget mirrors the tap even when Home isn't mounted (background presses
       // in general; ESP32 presses come through handleEspButtonPress separately).

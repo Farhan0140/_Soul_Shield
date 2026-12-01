@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import type { Task } from '@/api/types';
 import { ThemedText } from '@/components/themed-text';
@@ -12,10 +13,10 @@ import { TaskDetailsInline } from '@/components/task/task-details-inline';
 import { ExpandableText } from '@/components/ui/expandable-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { ThemeDecor } from '@/components/ui/theme-decor';
+import { doubleTapA11yProps, useDoubleTapComplete } from '@/hooks/use-double-tap-complete';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import { useOnAccent, useSurface, useUIStyle } from '@/hooks/use-ui-style';
 import { isToday } from '@/lib/date';
-import { hapticLight } from '@/lib/feedback';
 
 interface TaskCardProps {
   task: Task;
@@ -95,6 +96,9 @@ export function TaskCard({
   const isReadOnly = !isToday(date);
   const controlsDisabled = isMissed || isReadOnly;
   const [detailsExpanded, setDetailsExpanded] = useState(false);
+  // Normal (checkbox-style) tasks: the whole card is the completion control.
+  const isNormalTask = !isTemplate && !isCounter && !isTimer && !hasSubTasks;
+  const canDoubleTap = isNormalTask && !controlsDisabled;
 
   const handleOpenCounter = () =>
     router.push({ pathname: '/counter/[taskId]', params: { taskId: String(task.task_id), date } });
@@ -116,16 +120,29 @@ export function TaskCard({
         ? missedTint
         : cardColor;
 
+  // Double-tap-to-complete (see hooks/use-double-tap-complete.ts).
+  const doubleTap = useDoubleTapComplete({
+    backgroundColor,
+    toggledBackgroundColor: isCompleted ? cardColor : completedTint,
+    accentColor,
+    onComplete: onToggleComplete,
+  });
+
+  const cardPressHandler = openPageHandler ?? (canDoubleTap ? doubleTap.onPress : null);
+
   return (
     <Pressable
-      disabled={!openPageHandler}
-      onPress={openPageHandler ?? undefined}
-      style={[
-        styles.card,
-        { backgroundColor, borderLeftColor: accentColor },
-        surface('note'),
-        uiStyle === 'pencil' && styles.noAccentBorder,
-      ]}>
+      disabled={!cardPressHandler}
+      onPress={cardPressHandler ?? undefined}
+      {...(canDoubleTap ? doubleTapA11yProps(task.title, isCompleted, onToggleComplete) : null)}>
+      <Animated.View
+        style={[
+          styles.card,
+          { borderLeftColor: accentColor },
+          surface('note'),
+          uiStyle === 'pencil' && styles.noAccentBorder,
+          doubleTap.animatedStyle,
+        ]}>
       <ThemeDecor kind="note" />
       {/* Pencil: the category accent stripe, shaded in its colored pencil. */}
       {uiStyle === 'pencil' ? (
@@ -134,28 +151,16 @@ export function TaskCard({
         </View>
       ) : null}
       <View style={styles.headerRow}>
-        {!isTemplate && !isCounter && !isTimer && !hasSubTasks ? (
-          // TODO this button is for toggling completion of a normal type task
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityLabel={task.title}
-            accessibilityState={{
-              checked: isCompleted,
-              disabled: controlsDisabled,
-            }}
-            disabled={controlsDisabled}
-            onPress={() => {
-            hapticLight();
-            onToggleComplete();
-          }}
-            hitSlop={8}
-            style={styles.checkbox}>
+        {isNormalTask ? (
+          // Status only - completing is a double tap on the whole card (see
+          // doubleTap above), so a tap here simply counts toward that.
+          <View pointerEvents="none" style={styles.checkbox}>
             <IconSymbol
               name={isCompleted ? 'checkmark.circle.fill' : 'circle'}
               size={24}
               color={isCompleted ? successColor : mutedColor}
             />
-          </Pressable>
+          </View>
         ) : null}
         {/* Only the title/description expand the inline details section —
             checkbox above and counter/sub-task controls below are separate
@@ -163,7 +168,16 @@ export function TaskCard({
             tasks skip this: the whole card is already one Pressable routing
             to their dedicated page (see openPageHandler above), so the title
             here is plain (non-Pressable) text and lets that tap through. */}
-        {openPageHandler ? (
+        {isNormalTask ? (
+          // Plain text so a tap anywhere on the card reaches the double-tap
+          // handler; the chevron (expanding the details) shows the rest.
+          <ThemedText
+            type="defaultSemiBold"
+            numberOfLines={detailsExpanded ? undefined : 2}
+            style={[styles.titleTouchable, styles.title, isMissed && styles.strikethrough]}>
+            {task.title}
+          </ThemedText>
+        ) : openPageHandler ? (
           <View style={styles.titleTouchable}>
             {/* ExpandableText claims the tap only when the title is long
                 enough to truncate — otherwise the tap falls through and the
@@ -192,7 +206,20 @@ export function TaskCard({
             />
           </Pressable>
         )}
-        {!openPageHandler ? (
+        {isNormalTask ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={detailsExpanded ? 'Hide details' : 'Show details'}
+            onPress={() => setDetailsExpanded((v) => !v)}
+            hitSlop={12}>
+            <IconSymbol
+              name="chevron.right"
+              size={16}
+              color={mutedColor}
+              style={{ transform: [{ rotate: detailsExpanded ? '90deg' : '0deg' }] }}
+            />
+          </Pressable>
+        ) : !openPageHandler ? (
           <IconSymbol
             name="chevron.right"
             size={16}
@@ -204,8 +231,10 @@ export function TaskCard({
       </View>
 
       {task.description ? (
-        openPageHandler ? (
-          <ThemedText style={[styles.description, { color: mutedColor }]} numberOfLines={3}>
+        openPageHandler || isNormalTask ? (
+          <ThemedText
+            style={[styles.description, { color: mutedColor }]}
+            numberOfLines={isNormalTask && detailsExpanded ? undefined : 3}>
             {task.description}
           </ThemedText>
         ) : (
@@ -266,6 +295,7 @@ export function TaskCard({
           taskId={task.task_id}
           subTasks={task.sub_tasks!}
           date={date}
+          accentColor={accentColor}
           disabled={controlsDisabled}
           onRewardEarned={onRewardEarned}
         />
@@ -329,6 +359,7 @@ export function TaskCard({
           </Pressable>
         </View>
       ) : null}
+      </Animated.View>
     </Pressable>
   );
 }

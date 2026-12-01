@@ -92,13 +92,7 @@ export default function CounterTaskScreen() {
         if (!task || !subTask) return;
         incrementSubTaskMutate(
           { taskId: task.task_id, subTaskId: subTask.sub_task_id, amount, date },
-          {
-            onSuccess: (data) => {
-              if (data.parent_status === 'completed' && data.parent_reward_text) {
-                setReward({ text: data.parent_reward_text, taskTitle: subTask.title });
-              }
-            },
-          }
+          { onReward: (text) => setReward({ text, taskTitle: task.title }) }
         );
       } else {
         addAmount(amount);

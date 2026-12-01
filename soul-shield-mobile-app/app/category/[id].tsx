@@ -148,11 +148,7 @@ export default function CategoryDetailScreen() {
     completeTaskMutate(
       { taskId: task.task_id, date },
       {
-        onSuccess: (data) => {
-          if (data.status === 'completed' && data.reward_text) {
-            setReward({ text: data.reward_text, taskTitle: task.title });
-          }
-        },
+        onReward: (text) => setReward({ text, taskTitle: task.title }),
         onError: (err) => Alert.alert('Could not complete task', getErrorMessage(err)),
       }
     );
